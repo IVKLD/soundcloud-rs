@@ -180,6 +180,9 @@ impl Client {
                 saw_drm = true;
                 continue;
             }
+            if !protocol.is_playable() {
+                continue;
+            }
 
             match self.resolve_transcoding_url(t).await {
                 Ok(url) => return Ok((url, protocol)),

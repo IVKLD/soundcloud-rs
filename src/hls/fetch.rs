@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use futures::StreamExt;
 use reqwest::{
-    Client,
+    Client, StatusCode,
     header::{CONTENT_RANGE, RANGE, USER_AGENT},
 };
 
@@ -78,13 +78,19 @@ async fn probe_segment_ranges(client: &Client, playlist: &mut Playlist) {
 }
 
 async fn fetch_manifest(client: &Client, url: &str) -> Result<String, Error> {
-    Ok(client
+    let response = client
         .get(url)
         .header(USER_AGENT, DEFAULT_USER_AGENT)
         .send()
-        .await?
-        .text()
-        .await?)
+        .await?;
+    let status = response.status();
+    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        return Err(Error::HlsStreamExpired);
+    }
+    if !status.is_success() {
+        return Err(Error::UpstreamStatus(status.as_u16()));
+    }
+    Ok(response.text().await?)
 }
 
 pub(crate) async fn fetch_playlist(client: &Client, url: &str) -> Result<Arc<Playlist>, Error> {

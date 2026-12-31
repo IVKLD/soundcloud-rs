@@ -1,5 +1,10 @@
 use super::support::{MockReply, mock_server, test_client};
-use crate::hls::fetch::{parse_content_range_total, probe_segment_size};
+use crate::{
+    hls::fetch::{fetch_playlist, parse_content_range_total, probe_segment_size},
+    models::error::Error,
+};
+
+const VALID_MANIFEST: &str = "#EXTM3U\n#EXTINF:5,\nmedia/0/5/seg.mp3\n#EXT-X-ENDLIST\n";
 
 #[test]
 fn parse_content_range_total_handles_valid_and_invalid_headers() {
@@ -19,6 +24,51 @@ fn parse_content_range_total_handles_valid_and_invalid_headers() {
     ] {
         assert_eq!(parse_content_range_total(invalid), None);
     }
+}
+
+#[tokio::test]
+async fn fetch_playlist_maps_auth_errors_to_expired() {
+    let (addr, server) = mock_server(|request| {
+        Box::pin(async move {
+            let status = if request.path.starts_with("/unauthorized") {
+                401
+            } else {
+                403
+            };
+            MockReply::new(status, VALID_MANIFEST.as_bytes().to_vec())
+        })
+    })
+    .await;
+    let client = test_client();
+    for path in ["unauthorized.m3u8", "forbidden.m3u8"] {
+        let url = format!("http://{addr}/{path}");
+        let err = fetch_playlist(&client, &url)
+            .await
+            .expect_err("status error");
+        assert!(
+            matches!(err, Error::HlsStreamExpired),
+            "unexpected error for {path}: {err:?}"
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn fetch_playlist_maps_other_statuses_to_upstream_status() {
+    let (addr, server) = mock_server(|_| {
+        Box::pin(async move { MockReply::new(500, VALID_MANIFEST.as_bytes().to_vec()) })
+    })
+    .await;
+    let client = test_client();
+    let url = format!("http://{addr}/broken.m3u8");
+    let err = fetch_playlist(&client, &url)
+        .await
+        .expect_err("status error");
+    assert!(
+        matches!(err, Error::UpstreamStatus(500)),
+        "unexpected error: {err:?}"
+    );
+    server.abort();
 }
 
 #[tokio::test]
