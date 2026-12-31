@@ -7,23 +7,21 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Instant};
 
 pub(crate) use fetch::fetch_playlist;
+pub use playlist::ByteRange;
 pub(crate) use playlist::Playlist;
 #[cfg(test)]
-pub(crate) use playlist::{ByteRange, Segment};
+pub(crate) use playlist::Segment;
 pub(crate) use stream::stream_playlist;
 
-const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36";
+pub(crate) use crate::constants::{
+    DEFAULT_USER_AGENT, STREAM_CACHE_CAP as PLAYLIST_CACHE_CAP, STREAM_CACHE_TTL as PLAYLIST_TTL,
+};
+
 const PROBE_CONCURRENCY: usize = 32;
 const PREFETCH_CONCURRENCY: usize = 4;
-
-pub(crate) const PLAYLIST_TTL: Duration = Duration::from_secs(3 * 3600);
-pub(crate) const PLAYLIST_CACHE_CAP: usize = 128;
 
 #[derive(Clone, Debug)]
 pub(crate) struct CachedPlaylist {

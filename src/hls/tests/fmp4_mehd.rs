@@ -1,53 +1,7 @@
 use bytes::Bytes;
 
+use super::support::{count_box, find_box, init_without_mehd, mp4_box, read_u32};
 use crate::hls::fmp4::{fmp4_init_end, patch_fmp4_duration};
-
-fn mp4_box(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8 + payload.len());
-    out.extend_from_slice(&((8 + payload.len()) as u32).to_be_bytes());
-    out.extend_from_slice(kind);
-    out.extend_from_slice(payload);
-    out
-}
-
-fn timed_box(kind: &[u8; 4], timescale: u32) -> Vec<u8> {
-    let mut payload = vec![0u8; 20];
-    payload[12..16].copy_from_slice(&timescale.to_be_bytes());
-    mp4_box(kind, &payload)
-}
-
-fn tkhd_box() -> Vec<u8> {
-    mp4_box(b"tkhd", &[0u8; 24])
-}
-
-fn init_without_mehd(extra: Vec<u8>) -> Vec<u8> {
-    let mvhd = timed_box(b"mvhd", 1000);
-    let mdhd = timed_box(b"mdhd", 44100);
-    let mut trak_body = tkhd_box();
-    let mdia = mp4_box(b"mdia", &mdhd);
-    trak_body.extend_from_slice(&mdia);
-    let trak = mp4_box(b"trak", &trak_body);
-    let mvex = mp4_box(b"mvex", &mp4_box(b"trex", &[0u8; 24]));
-    let mut moov_body = mvhd;
-    moov_body.extend_from_slice(&trak);
-    moov_body.extend_from_slice(&mvex);
-    moov_body.extend_from_slice(&extra);
-    let mut out = mp4_box(b"ftyp", b"isom\0\0\0\0isom");
-    out.extend_from_slice(&mp4_box(b"moov", &moov_body));
-    out
-}
-
-fn read_u32(data: &[u8], offset: usize) -> u32 {
-    u32::from_be_bytes(data[offset..offset + 4].try_into().unwrap())
-}
-
-fn find_box(data: &[u8], kind: &[u8; 4]) -> Option<usize> {
-    data.windows(4).position(|window| window == kind)
-}
-
-fn count_box(data: &[u8], kind: &[u8; 4]) -> usize {
-    data.windows(4).filter(|window| *window == kind).count()
-}
 
 #[test]
 fn inserts_mehd_without_changing_init_or_media_length() {
@@ -62,22 +16,22 @@ fn inserts_mehd_without_changing_init_or_media_length() {
     assert_eq!(&bytes[init_len..], &[0xA5; 64]);
 
     assert_eq!(
-        read_u32(bytes, find_box(bytes, b"mvhd").unwrap() + 20),
+        read_u32(bytes, find_box(bytes, b"mvhd").unwrap() + 24),
         10_250
     );
     assert_eq!(
-        read_u32(bytes, find_box(bytes, b"mdhd").unwrap() + 20),
+        read_u32(bytes, find_box(bytes, b"mdhd").unwrap() + 24),
         452_025
     );
     assert_eq!(
-        read_u32(bytes, find_box(bytes, b"tkhd").unwrap() + 24),
+        read_u32(bytes, find_box(bytes, b"tkhd").unwrap() + 28),
         10_250
     );
     assert_eq!(find_box(bytes, b"udta"), None);
     assert_eq!(count_box(bytes, b"mehd"), 1);
     assert_eq!(count_box(bytes, b"free"), 1);
     assert_eq!(
-        read_u32(bytes, find_box(bytes, b"mehd").unwrap() + 8),
+        read_u32(bytes, find_box(bytes, b"mehd").unwrap() + 12),
         10_250
     );
     assert_eq!(read_u32(bytes, 20), (init_len - 20) as u32);
@@ -90,7 +44,7 @@ fn skips_mehd_when_no_optional_box_can_be_reclaimed() {
     assert_eq!(patched.len(), original.len());
     assert_eq!(find_box(&patched, b"mehd"), None);
     assert_eq!(
-        read_u32(&patched, find_box(&patched, b"mvhd").unwrap() + 20),
+        read_u32(&patched, find_box(&patched, b"mvhd").unwrap() + 24),
         10_250
     );
 }
@@ -109,7 +63,7 @@ fn patches_existing_mehd_and_keeps_user_data() {
     let mehd = mp4_box(b"mehd", &[0, 0, 0, 0, 0, 0, 0, 0]);
     let original = init_without_mehd(mp4_box(b"udta", &[0x11; 100]));
     let with_mehd = original.clone();
-    let mvex_pos = find_box(&with_mehd, b"mvex").unwrap() - 4;
+    let mvex_pos = find_box(&with_mehd, b"mvex").unwrap();
     let mvex_size = read_u32(&with_mehd, mvex_pos) as usize;
     let mut body = Vec::new();
     let trex = &with_mehd[mvex_pos + 8..mvex_pos + mvex_size];
@@ -121,7 +75,7 @@ fn patches_existing_mehd_and_keeps_user_data() {
     new_data.extend_from_slice(&with_mehd[..mvex_pos]);
     new_data.extend_from_slice(&new_mvex);
     new_data.extend_from_slice(&with_mehd[mvex_pos + mvex_size..]);
-    let moov_pos = find_box(&new_data, b"moov").unwrap() - 4;
+    let moov_pos = find_box(&new_data, b"moov").unwrap();
     let moov_size = read_u32(&new_data, moov_pos) as usize + mehd.len();
     new_data[moov_pos..moov_pos + 4].copy_from_slice(&(moov_size as u32).to_be_bytes());
     let patched = patch_fmp4_duration(Bytes::from(new_data.clone()), 7.5);
@@ -129,7 +83,7 @@ fn patches_existing_mehd_and_keeps_user_data() {
     assert_eq!(count_box(&patched, b"mehd"), 1);
     assert_eq!(count_box(&patched, b"udta"), 1);
     assert_eq!(
-        read_u32(&patched, find_box(&patched, b"mehd").unwrap() + 8),
+        read_u32(&patched, find_box(&patched, b"mehd").unwrap() + 12),
         7_500
     );
 }

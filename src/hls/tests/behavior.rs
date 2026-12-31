@@ -12,9 +12,9 @@ use reqwest::{
     header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, HeaderValue},
 };
 
-use super::{
-    collect_response, mock_server, ranged_playlist, request_path, requested_segments,
-    segment_index, test_client,
+use super::support::{
+    MockReply, collect_response, mock_server, ranged_playlist, requested_segments, segment_index,
+    test_client,
 };
 use crate::{hls::stream_playlist, models::error::Error};
 
@@ -35,15 +35,14 @@ async fn prefetches_segments_concurrently_and_preserves_order() {
             let active = active.clone();
             let peak = peak.clone();
             Box::pin(async move {
-                let path = request_path(&request);
-                let index = segment_index(&path).expect("segment index");
+                let index = segment_index(&request.path).expect("segment index");
                 let now = active.fetch_add(1, Ordering::SeqCst) + 1;
                 peak.fetch_max(now, Ordering::SeqCst);
                 // Later segments finish faster than earlier ones to reorder completions.
                 let delay = if index.is_multiple_of(2) { 80 } else { 20 };
                 tokio::time::sleep(Duration::from_millis(delay)).await;
                 active.fetch_sub(1, Ordering::SeqCst);
-                (200, payloads[index].clone())
+                MockReply::new(200, payloads[index].clone())
             })
         })
         .await
@@ -76,13 +75,12 @@ async fn range_requests_slice_segments_and_skip_unneeded_segments() {
         let payloads = payloads.clone();
         let requests = requests.clone();
         mock_server(move |request| {
-            let path = request_path(&request);
             let payloads = payloads.clone();
             let requests = requests.clone();
             Box::pin(async move {
-                requests.lock().unwrap().push(path.clone());
-                let index = segment_index(&path).expect("segment index");
-                (200, payloads[index].clone())
+                requests.lock().unwrap().push(request.path.clone());
+                let index = segment_index(&request.path).expect("segment index");
+                MockReply::new(200, payloads[index].clone())
             })
         })
         .await
@@ -132,11 +130,10 @@ async fn unsatisfiable_range_returns_416_without_fetching_segments() {
     let (addr, server) = {
         let requests = requests.clone();
         mock_server(move |request| {
-            let path = request_path(&request);
             let requests = requests.clone();
             Box::pin(async move {
-                requests.lock().unwrap().push(path);
-                (200, b"unexpected".to_vec())
+                requests.lock().unwrap().push(request.path);
+                MockReply::new(200, b"unexpected".to_vec())
             })
         })
         .await
@@ -160,7 +157,8 @@ async fn unsatisfiable_range_returns_416_without_fetching_segments() {
 async fn first_segment_auth_error_maps_to_hls_stream_expired() {
     for http_status in [401u16, 403u16] {
         let (addr, server) =
-            mock_server(move |_| Box::pin(async move { (http_status, Vec::new()) })).await;
+            mock_server(move |_| Box::pin(async move { MockReply::new(http_status, Vec::new()) }))
+                .await;
         let playlist = Arc::new(ranged_playlist(addr, &[vec![1u8; 10], vec![2u8; 10]]));
         match stream_playlist(&test_client(), playlist, None).await {
             Err(Error::HlsStreamExpired) => {}
@@ -179,13 +177,11 @@ async fn mid_stream_segment_error_is_returned_in_body_stream() {
         mock_server(move |request| {
             let payloads = payloads.clone();
             Box::pin(async move {
-                let path = request_path(&request);
-                let index = segment_index(&path).expect("segment index");
+                let index = segment_index(&request.path).expect("segment index");
                 if index == 1 {
-                    (500, Vec::new())
-                } else {
-                    (200, payloads[index].clone())
+                    return MockReply::new(500, Vec::new());
                 }
+                MockReply::new(200, payloads[index].clone())
             })
         })
         .await

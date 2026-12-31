@@ -19,13 +19,10 @@ pub fn is_soundcloud_url(url: &str) -> bool {
             let host = host.to_lowercase();
             return host == "soundcloud.com"
                 || host.ends_with(".soundcloud.com")
-                || host == "on.soundcloud.com"
                 || host == "soundcloud.cloud"
                 || host.ends_with(".soundcloud.cloud");
         }
     }
     let lower = url.to_lowercase();
-    lower.contains("soundcloud.com")
-        || lower.contains("on.soundcloud.com")
-        || lower.contains("soundcloud.cloud")
+    lower.contains("soundcloud.com") || lower.contains("soundcloud.cloud")
 }

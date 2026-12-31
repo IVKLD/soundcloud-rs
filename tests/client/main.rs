@@ -1,0 +1,9 @@
+mod auth;
+mod local;
+mod mock;
+mod playlists;
+mod resolve;
+mod search;
+mod support;
+mod tracks;
+mod users;

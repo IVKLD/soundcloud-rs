@@ -1,24 +1,12 @@
-use serde::{Deserialize, Serialize};
+use super::paged_query;
 
-#[derive(Debug, Serialize, Deserialize, Default, Clone)]
-pub struct TracksQuery {
-    pub q: Option<String>,
-    pub ids: Option<String>,
-    pub urns: Option<String>,
-    pub genres: Option<String>,
-    pub tags: Option<String>,
-    pub bpm: Option<String>,
-    pub duration: Option<String>,
-    pub created_at: Option<String>,
-    pub access: Option<String>,
-    pub limit: Option<i32>,
-    pub offset: Option<i32>,
-    pub linked_partitioning: Option<bool>,
-}
-
-#[derive(Debug, Serialize, Deserialize, Default, Clone)]
-pub struct Paging {
-    pub limit: Option<i32>,
-    pub offset: Option<i32>,
-    pub linked_partitioning: Option<bool>,
-}
+paged_query!(TracksQuery {
+    ids: Option<String>,
+    urns: Option<String>,
+    genres: Option<String>,
+    tags: Option<String>,
+    bpm: Option<String>,
+    duration: Option<String>,
+    created_at: Option<String>,
+    access: Option<String>,
+});

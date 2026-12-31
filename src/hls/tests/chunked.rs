@@ -1,4 +1,7 @@
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -6,34 +9,31 @@ use reqwest::{
     StatusCode,
     header::{CONTENT_LENGTH, CONTENT_RANGE},
 };
-use tokio::io::AsyncWriteExt;
 
-use super::{collect_response, read_request, spawn_chunked_server, test_client};
+use super::support::{MockReply, collect_response, mock_server, spawn_chunked_server, test_client};
 use crate::hls::{Playlist, Segment, stream_playlist};
 
 #[tokio::test]
 async fn streams_segment_chunks_before_download_completes() {
     let first = Bytes::from_static(b"0123456789abcdef");
     let second = Bytes::from_static(b"ghijklmnopqrstuv");
-    let total = first.len() + second.len();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
-    let first_for_server = first.clone();
-    let second_for_server = second.clone();
-    let server = tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let _ = read_request(&mut socket).await;
-        let headers = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
-        );
-        socket.write_all(headers.as_bytes()).await.unwrap();
-        socket.write_all(&first_for_server).await.unwrap();
-        socket.flush().await.unwrap();
-        let _ = release_rx.await;
-        let _ = socket.write_all(&second_for_server).await;
-        let _ = socket.shutdown().await;
-    });
+    let release = Arc::new(Mutex::new(Some(release_rx)));
+    let (addr, server) = {
+        let first = first.clone();
+        let second = second.clone();
+        let release = release.clone();
+        mock_server(move |_| {
+            let first = first.clone();
+            let second = second.clone();
+            let release = release.lock().unwrap().take().expect("single request");
+            Box::pin(async move {
+                MockReply::gated(first.to_vec(), second.to_vec(), release)
+                    .with_header("Content-Type", "audio/mpeg")
+            })
+        })
+        .await
+    };
     let playlist = Arc::new(Playlist {
         segments: vec![Segment {
             url: format!("http://{addr}/track.mp3"),
@@ -69,7 +69,7 @@ async fn streams_segment_chunks_before_download_completes() {
     let mut expected = first.to_vec();
     expected.extend_from_slice(&second);
     assert_eq!(received, expected);
-    server.await.unwrap();
+    server.abort();
 }
 
 #[tokio::test]
@@ -97,5 +97,5 @@ async fn range_slices_across_chunked_segment_http_boundaries() {
     );
     assert_eq!(headers.get(CONTENT_LENGTH).unwrap().to_str().unwrap(), "16");
     assert_eq!(body, payload[4..=19]);
-    server.await.unwrap();
+    server.abort();
 }

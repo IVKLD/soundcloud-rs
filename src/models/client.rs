@@ -30,29 +30,19 @@ impl fmt::Display for Identifier {
     }
 }
 
-impl From<i64> for Identifier {
-    fn from(id: i64) -> Self {
-        Identifier::Id(id)
-    }
+macro_rules! impl_identifier_from_int {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl From<$ty> for Identifier {
+                fn from(id: $ty) -> Self {
+                    Identifier::Id(id as i64)
+                }
+            }
+        )+
+    };
 }
 
-impl From<u64> for Identifier {
-    fn from(id: u64) -> Self {
-        Identifier::Id(id as i64)
-    }
-}
-
-impl From<i32> for Identifier {
-    fn from(id: i32) -> Self {
-        Identifier::Id(id as i64)
-    }
-}
-
-impl From<u32> for Identifier {
-    fn from(id: u32) -> Self {
-        Identifier::Id(id as i64)
-    }
-}
+impl_identifier_from_int!(i64, u64, i32, u32);
 
 impl From<String> for Identifier {
     fn from(urn: String) -> Self {

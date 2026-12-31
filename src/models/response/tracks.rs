@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    models::response::{PagingCollection, users::UserSummary},
+    models::response::{PagingCollection, TranscodingKind, users::UserSummary},
     utils::resize_artwork_url,
 };
 
@@ -96,6 +96,16 @@ pub enum StreamType {
     None,
 }
 
+impl StreamType {
+    pub fn is_playable(&self) -> bool {
+        matches!(self, Self::Hls | Self::Progressive)
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        matches!(self, Self::Encrypted)
+    }
+}
+
 impl Serialize for StreamType {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(match self {
@@ -110,12 +120,11 @@ impl Serialize for StreamType {
 impl<'de> Deserialize<'de> for StreamType {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(deserializer)?;
-        let normalized = raw.trim().to_ascii_lowercase();
-        Ok(match normalized.as_str() {
-            "hls" => Self::Hls,
-            "progressive" => Self::Progressive,
-            other if other.contains("encrypted") => Self::Encrypted,
-            _ => Self::None,
+        Ok(match TranscodingKind::parse(Some(&raw)) {
+            TranscodingKind::Hls => Self::Hls,
+            TranscodingKind::Progressive => Self::Progressive,
+            TranscodingKind::Drm => Self::Encrypted,
+            TranscodingKind::Unsupported(_) => Self::None,
         })
     }
 }
@@ -143,44 +152,26 @@ pub struct Waveform {
 mod tests {
     use serde_json::json;
 
-    use super::{StreamType, Track};
+    use super::StreamType;
 
     #[test]
-    fn parses_playback_policy_and_encrypted_protocols() {
-        let payload = json!({
-            "id": 1,
-            "policy": "ALLOW",
-            "monetization_model": "NOT_APPLICABLE",
-            "media": {
-                "transcodings": [
-                    { "format": { "protocol": "cbc-encrypted-hls" } },
-                    { "format": { "protocol": "ctr-encrypted-hls" } },
-                    { "format": { "protocol": "hls" } },
-                    { "format": { "protocol": "progressive" } },
-                    { "format": { "protocol": "dash" } }
-                ]
-            }
-        });
+    fn maps_protocol_strings_to_stream_type_contract() {
+        let cases = [
+            ("hls", StreamType::Hls),
+            ("progressive", StreamType::Progressive),
+            ("cbc-encrypted-hls", StreamType::Encrypted),
+            ("ctr-encrypted-hls", StreamType::Encrypted),
+            ("dash", StreamType::None),
+        ];
 
-        let track: Track = serde_json::from_value(payload).expect("track");
-        assert_eq!(track.policy.as_deref(), Some("ALLOW"));
-        assert_eq!(track.monetization_model.as_deref(), Some("NOT_APPLICABLE"));
-        let protocols: Vec<_> = track
-            .media
-            .and_then(|media| media.transcodings)
-            .expect("transcodings")
-            .into_iter()
-            .map(|transcoding| transcoding.format.expect("format").protocol)
-            .collect();
-        assert_eq!(
-            protocols,
-            vec![
-                Some(StreamType::Encrypted),
-                Some(StreamType::Encrypted),
-                Some(StreamType::Hls),
-                Some(StreamType::Progressive),
-                Some(StreamType::None),
-            ]
-        );
+        for (raw, expected) in cases {
+            let parsed: StreamType = serde_json::from_value(json!(raw)).expect("stream type");
+            assert_eq!(parsed, expected, "protocol {raw}");
+        }
+
+        assert!(StreamType::Hls.is_playable());
+        assert!(StreamType::Progressive.is_playable());
+        assert!(!StreamType::Encrypted.is_playable());
+        assert!(StreamType::Encrypted.is_encrypted());
     }
 }

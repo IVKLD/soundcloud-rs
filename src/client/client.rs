@@ -1,4 +1,4 @@
-use std::{sync::LazyLock, time::Duration};
+use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Serialize, de::DeserializeOwned};
@@ -6,7 +6,7 @@ use serde_json::Value;
 use tokio::sync::RwLock;
 
 use crate::{
-    constants::{SOUNDCLOUD_API_URL, SOUNDCLOUD_URL},
+    constants::{HTTP_CONNECT_TIMEOUT, HTTP_READ_TIMEOUT, SOUNDCLOUD_API_URL, SOUNDCLOUD_URL},
     models::{
         client::{Client, ProxyUrlProvider},
         config::RetryConfig,
@@ -179,8 +179,8 @@ impl Client {
 
     pub(crate) fn build_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, Error> {
         let mut builder = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(10))
-            .read_timeout(Duration::from_secs(30));
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .read_timeout(HTTP_READ_TIMEOUT);
         if let Some(proxy) = proxy_url {
             builder = builder.proxy(reqwest::Proxy::all(proxy)?);
         }

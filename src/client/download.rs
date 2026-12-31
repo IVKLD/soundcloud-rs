@@ -55,14 +55,11 @@ impl Client {
         output_path: &Path,
         on_progress: Option<&ProgressCallback>,
     ) -> Result<(), Error> {
-        FileService::ensure_parent_dir(output_path).await?;
+        if let Some(parent) = output_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
 
-        let (stream_url, stream_type) = self.resolve_stream_from_track(track).await?;
-        let source = StreamSource {
-            url: stream_url,
-            stream_type,
-            proxy_url: self.current_proxy_url().await,
-        };
+        let source = self.stream_source_from_track(track).await?;
         self.download_stream(&source, output_path, on_progress)
             .await
     }

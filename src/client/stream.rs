@@ -10,6 +10,7 @@ use reqwest::{
 use crate::{
     hls::{self, CachedPlaylist, PLAYLIST_CACHE_CAP, PLAYLIST_TTL, Playlist},
     models::{
+        PRESET_ABR_SQ,
         client::Client,
         error::Error,
         response::{Stream as SoundCloudStream, StreamSource, StreamType, Track, Transcoding},
@@ -50,13 +51,20 @@ impl Client {
         range: Option<&str>,
     ) -> Result<StreamResponse, Error> {
         let track = self.get_track(id).await?;
-        let (url, stream_type) = self.resolve_stream_from_track(&track).await?;
-        let source = StreamSource {
+        let source = self.stream_source_from_track(&track).await?;
+        self.stream_source(&source, range).await
+    }
+
+    pub(crate) async fn stream_source_from_track(
+        &self,
+        track: &Track,
+    ) -> Result<StreamSource, Error> {
+        let (url, stream_type) = self.resolve_stream_from_track(track).await?;
+        Ok(StreamSource {
             url,
             stream_type,
             proxy_url: self.current_proxy_url().await,
-        };
-        self.stream_source(&source, range).await
+        })
     }
 
     async fn streaming_client(&self, proxy_url: Option<&str>) -> Result<reqwest::Client, Error> {
@@ -162,13 +170,13 @@ impl Client {
         let mut last_err = None;
         let mut saw_drm = false;
         for t in full.into_iter().chain(previews) {
-            if t.preset.as_deref() == Some("abr_sq") {
+            if t.preset.as_deref() == Some(PRESET_ABR_SQ) {
                 continue;
             }
             let Some(protocol) = t.format.as_ref().and_then(|f| f.protocol.clone()) else {
                 continue;
             };
-            if protocol == StreamType::Encrypted {
+            if protocol.is_encrypted() {
                 saw_drm = true;
                 continue;
             }

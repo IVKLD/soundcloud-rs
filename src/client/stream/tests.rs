@@ -1,54 +1,91 @@
+use std::sync::{Arc, Mutex};
+
+use reqwest::StatusCode;
+
 use super::*;
-use crate::models::config::RetryConfig;
+
+#[allow(clippy::duplicate_mod)]
+#[path = "../../hls/tests/support/http.rs"]
+mod support_http;
+
+use support_http::{MockReply, collect_response, mock_server, soundcloud_client};
 
 #[tokio::test]
 async fn caches_hls_playlists_by_url() {
-    let client =
-        Client::new_with_options(Some("test-client-id".into()), RetryConfig::default(), None)
-            .await
-            .expect("client");
-    let url = "https://example.test/playlist.m3u8";
-    let playlist = Arc::new(Playlist {
-        segments: Vec::new(),
-        total_size: Some(42),
-        duration_seconds: None,
-    });
-    client.store_cached_playlist(url, playlist).await;
-    let cached = client
-        .fresh_cached_playlist(url)
+    let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    let (addr, server) = {
+        let requests = requests.clone();
+        mock_server(move |request| {
+            let requests = requests.clone();
+            Box::pin(async move {
+                requests.lock().unwrap().push(request.path.clone());
+                if request.path.ends_with(".m3u8") {
+                    return MockReply::new(
+                        200,
+                        "#EXTM3U\n#EXTINF:5,\nmedia/0/5/seg.mp3\n#EXT-X-ENDLIST\n",
+                    );
+                }
+                MockReply::new(200, b"audio".to_vec())
+            })
+        })
         .await
-        .expect("cached playlist");
-    assert_eq!(cached.total_size, Some(42));
-    assert!(
-        client
-            .fresh_cached_playlist("https://example.test/other.m3u8")
+    };
+    let client = soundcloud_client().await;
+    let stream_source = |name: &str| StreamSource {
+        url: format!("http://{addr}/{name}.m3u8"),
+        stream_type: StreamType::Hls,
+        proxy_url: None,
+    };
+    for name in ["a", "a", "b"] {
+        let response = client
+            .stream_source(&stream_source(name), None)
             .await
-            .is_none()
+            .expect("hls response");
+        let (status, _, body) = collect_response(response).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, b"audio");
+    }
+    let requests = requests.lock().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|path| path.as_str() == "/a.m3u8")
+            .count(),
+        1
     );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|path| path.as_str() == "/b.m3u8")
+            .count(),
+        1
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|path| path.as_str() == "/media/0/5/seg.mp3")
+            .count(),
+        3
+    );
+    server.abort();
 }
 
 #[tokio::test]
 async fn resolves_snipped_preview_when_no_full_transcoding_exists() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let (mut socket, _) = listener.accept().await.unwrap();
-        let mut buf = [0u8; 1024];
-        let _ = socket.read(&mut buf).await;
-        let body = r#"{"url":"https://cdn.test/preview.mp3"}"#;
-        let response = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-            body.len(),
-            body
-        );
-        let _ = socket.write_all(response.as_bytes()).await;
-    });
-    let client =
-        Client::new_with_options(Some("test-client-id".into()), RetryConfig::default(), None)
-            .await
-            .expect("client");
+    let (addr, server) = mock_server(|request| {
+        Box::pin(async move {
+            if request.path.starts_with("/media/preview") {
+                return MockReply::new(
+                    200,
+                    r#"{"url":"https://cdn.test/preview.mp3"}"#.as_bytes().to_vec(),
+                )
+                .with_header("content-type", "application/json");
+            }
+            MockReply::new(404, Vec::new())
+        })
+    })
+    .await;
+    let client = soundcloud_client().await;
     let track: Track = serde_json::from_value(serde_json::json!({
         "media": { "transcodings": [{
             "url": format!("http://{addr}/media/preview"),
@@ -65,4 +102,5 @@ async fn resolves_snipped_preview_when_no_full_transcoding_exists() {
         .expect("preview stream");
     assert_eq!(url, "https://cdn.test/preview.mp3");
     assert_eq!(stream_type, StreamType::Progressive);
+    server.abort();
 }

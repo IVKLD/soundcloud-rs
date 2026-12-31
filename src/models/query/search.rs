@@ -1,11 +1,5 @@
-use serde::{Deserialize, Serialize};
+use super::paged_query;
 
-#[derive(Debug, Serialize, Deserialize, Default, Clone)]
-pub struct SearchAllQuery {
-    pub q: Option<String>,
-    pub limit: Option<i32>,
-    pub offset: Option<i32>,
-    pub linked_partitioning: Option<bool>,
-}
+paged_query!(SearchAllQuery {});
 
 pub type SearchResultsQuery = SearchAllQuery;

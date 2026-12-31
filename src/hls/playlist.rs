@@ -18,14 +18,14 @@ pub(crate) struct Playlist {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ByteRange {
+pub enum ByteRange {
     Full,
     Partial(u64, u64),
     Unsatisfiable,
 }
 
 impl ByteRange {
-    pub(crate) fn parse(header: Option<&str>, total: u64) -> Self {
+    pub fn parse(header: Option<&str>, total: u64) -> Self {
         let Some(spec) = header.and_then(|h| h.trim().strip_prefix("bytes=")) else {
             return Self::Full;
         };
