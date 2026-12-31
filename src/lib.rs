@@ -1,6 +1,7 @@
 pub mod client;
 mod constants;
 pub mod fs;
+mod hls;
 mod models;
 pub mod utils;
 

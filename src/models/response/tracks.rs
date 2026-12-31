@@ -29,6 +29,8 @@ pub struct Track {
     pub media: Option<Media>,
     pub permalink_url: Option<String>,
     pub playback_count: Option<i64>,
+    pub policy: Option<String>,
+    pub monetization_model: Option<String>,
     pub publisher_metadata: Option<PublisherMetadata>,
     pub purchase_title: Option<String>,
     pub purchase_url: Option<String>,
@@ -54,10 +56,6 @@ impl Track {
         self.artwork_url
             .as_deref()
             .map(|u| resize_artwork_url(u, size))
-    }
-
-    pub fn high_res_artwork_url(&self) -> Option<String> {
-        self.artwork_url_with_size("t500x500")
     }
 }
 
@@ -90,13 +88,36 @@ pub struct TranscodingFormat {
     pub mime_type: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamType {
     Hls,
     Progressive,
-    #[serde(other)]
+    Encrypted,
     None,
+}
+
+impl Serialize for StreamType {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match self {
+            Self::Hls => "hls",
+            Self::Progressive => "progressive",
+            Self::Encrypted => "encrypted",
+            Self::None => "none",
+        })
+    }
+}
+
+impl<'de> Deserialize<'de> for StreamType {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        let normalized = raw.trim().to_ascii_lowercase();
+        Ok(match normalized.as_str() {
+            "hls" => Self::Hls,
+            "progressive" => Self::Progressive,
+            other if other.contains("encrypted") => Self::Encrypted,
+            _ => Self::None,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]
@@ -116,4 +137,50 @@ pub struct Waveform {
     pub samples: Option<Vec<f64>>,
     pub width: Option<i32>,
     pub height: Option<i32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{StreamType, Track};
+
+    #[test]
+    fn parses_playback_policy_and_encrypted_protocols() {
+        let payload = json!({
+            "id": 1,
+            "policy": "ALLOW",
+            "monetization_model": "NOT_APPLICABLE",
+            "media": {
+                "transcodings": [
+                    { "format": { "protocol": "cbc-encrypted-hls" } },
+                    { "format": { "protocol": "ctr-encrypted-hls" } },
+                    { "format": { "protocol": "hls" } },
+                    { "format": { "protocol": "progressive" } },
+                    { "format": { "protocol": "dash" } }
+                ]
+            }
+        });
+
+        let track: Track = serde_json::from_value(payload).expect("track");
+        assert_eq!(track.policy.as_deref(), Some("ALLOW"));
+        assert_eq!(track.monetization_model.as_deref(), Some("NOT_APPLICABLE"));
+        let protocols: Vec<_> = track
+            .media
+            .and_then(|media| media.transcodings)
+            .expect("transcodings")
+            .into_iter()
+            .map(|transcoding| transcoding.format.expect("format").protocol)
+            .collect();
+        assert_eq!(
+            protocols,
+            vec![
+                Some(StreamType::Encrypted),
+                Some(StreamType::Encrypted),
+                Some(StreamType::Hls),
+                Some(StreamType::Progressive),
+                Some(StreamType::None),
+            ]
+        );
+    }
 }

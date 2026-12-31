@@ -39,10 +39,12 @@ impl Client {
                 self.download_hls(&source.url, output_path, source.proxy_url.as_deref())
                     .await
             }
-            _ => {
+            StreamType::Progressive => {
                 self.download_progressive(&source.url, output_path, on_progress)
                     .await
             }
+            StreamType::Encrypted => Err(Error::DrmProtected),
+            StreamType::None => Err(Error::NoPlayableStream),
         }
     }
 

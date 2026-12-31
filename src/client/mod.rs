@@ -10,3 +10,4 @@ mod users;
 
 pub use builder::ClientBuilder;
 pub use download::ProgressCallback;
+pub use stream::{ByteStream, StreamResponse};

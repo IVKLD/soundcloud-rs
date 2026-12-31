@@ -46,6 +46,7 @@ impl Client {
             proxy_url,
             proxy_provider: None,
             active_proxy: RwLock::new(active_proxy),
+            hls_playlist_cache: Default::default(),
         })
     }
 
@@ -176,7 +177,7 @@ impl Client {
         .is_ok()
     }
 
-    fn build_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, Error> {
+    pub(crate) fn build_http_client(proxy_url: Option<&str>) -> Result<reqwest::Client, Error> {
         let mut builder = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(30));

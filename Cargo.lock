@@ -1263,6 +1263,7 @@ dependencies = [
 name = "soundcloud-rs"
 version = "1.0.0"
 dependencies = [
+ "bytes",
  "ffmpeg-sidecar",
  "futures",
  "regex",

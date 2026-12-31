@@ -60,6 +60,21 @@ pub enum Error {
     #[error("HLS download failed")]
     HlsDownloadFailed,
 
+    #[error("HLS playlist contains no media segments")]
+    EmptyHlsPlaylist,
+
+    #[error("HLS stream expired")]
+    HlsStreamExpired,
+
+    #[error("Track is DRM-protected and cannot be played")]
+    DrmProtected,
+
+    #[error("Unsupported HLS encryption method: {0}")]
+    UnsupportedHlsEncryption(String),
+
+    #[error("Upstream returned HTTP {0}")]
+    UpstreamStatus(u16),
+
     #[error("Incomplete download: received {received} of {expected} bytes")]
     IncompleteDownload { received: u64, expected: u64 },
 
@@ -68,30 +83,11 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn new(msg: impl Into<String>) -> Self {
-        Self::Other(msg.into())
-    }
-
-    pub fn with_status(status: u16, msg: impl Into<String>) -> Self {
-        Self::HttpStatus {
-            status,
-            message: msg.into(),
-        }
-    }
-
     pub fn is_status(&self, code: u16) -> bool {
         match self {
             Self::HttpStatus { status, .. } => *status == code,
             Self::Http(err) => err.status().map_or(false, |s| s.as_u16() == code),
             _ => false,
-        }
-    }
-
-    pub fn status_code(&self) -> Option<u16> {
-        match self {
-            Self::HttpStatus { status, .. } => Some(*status),
-            Self::Http(err) => err.status().map(|s| s.as_u16()),
-            _ => None,
         }
     }
 }

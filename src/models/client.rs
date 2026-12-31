@@ -1,9 +1,9 @@
-use std::{fmt, sync::Arc};
+use std::{collections::HashMap, fmt, sync::Arc};
 
 use serde::{Deserialize, Serialize};
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
-use crate::models::config::RetryConfig;
+use crate::{hls::CachedPlaylist, models::config::RetryConfig};
 
 #[derive(Clone)]
 pub struct ProxyUrlProvider(pub Arc<dyn Fn() -> Option<String> + Send + Sync>);
@@ -80,6 +80,7 @@ pub struct Client {
     pub proxy_url: Option<String>,
     pub proxy_provider: Option<ProxyUrlProvider>,
     pub active_proxy: RwLock<Option<String>>,
+    pub(crate) hls_playlist_cache: Mutex<HashMap<String, CachedPlaylist>>,
 }
 
 impl fmt::Debug for Client {
@@ -91,6 +92,7 @@ impl fmt::Debug for Client {
             .field("proxy_url", &self.proxy_url)
             .field("proxy_provider", &self.proxy_provider)
             .field("active_proxy", &self.active_proxy)
+            .field("hls_playlist_cache", &self.hls_playlist_cache)
             .finish()
     }
 }

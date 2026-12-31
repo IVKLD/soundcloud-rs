@@ -7,6 +7,7 @@ description = "A simple Rust client for the SoundCloud API"
 repository = "https://github.com/emilsharkov/soundcloud-rs"
 
 [dependencies]
+bytes = "1"
 regex = "1.12.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls", "query", "socks"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -16,3 +17,6 @@ futures = "0.3"
 url = "2.5"
 ffmpeg-sidecar = "2.5.1"
 thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["net", "time", "rt-multi-thread", "macros", "sync", "io-util"] }
